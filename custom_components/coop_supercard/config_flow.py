@@ -1,10 +1,13 @@
 """Config flow for Coop Supercard.
 
-DataDome guards `login.supercard.ch` and answers a 403 interstitial to anything
-that is not a real browser, so a username/password step here can never work. The
-flow therefore takes the artefact a browser produces: either the full redirect
-URL the login ends on (contains `?code=…`) or an already-issued refresh token.
-Both are validated against the live API before an entry is created.
+Default path: a real OAuth2 browser flow. Home Assistant shows the authorize
+URL, the user logs in at Coop, and Coop redirects to this instance's
+``/auth/external/callback`` — nothing is copied out of an address bar.
+
+That only works if Coop accepts Home Assistant's redirect URI. Coop's authorize
+endpoint sits behind DataDome and its redirect allow-list could not be probed
+offline (see docs/API-NOTES.md), so the manual paste from 0.1.0 stays available
+as a fallback. Both paths end in the same place: a refresh token in the entry.
 """
 
 from __future__ import annotations
@@ -14,9 +17,10 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 
 from .api import (
     SupercardAuthError,
@@ -26,6 +30,7 @@ from .api import (
 )
 from .const import (
     AUTHORIZE_URL,
+    CLIENT_ID,
     CONF_DEVICE_ID,
     CONF_ID_TOKEN,
     CONF_LANGUAGE,
@@ -41,7 +46,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-STEP_USER_SCHEMA = vol.Schema(
+MANUAL_SCHEMA = vol.Schema(
     {
         vol.Required("method", default="redirect_url"): vol.In(
             {
@@ -58,40 +63,119 @@ STEP_USER_SCHEMA = vol.Schema(
 def _authorize_link(language: str) -> str:
     from urllib.parse import quote
 
-    return AUTHORIZE_URL.format(lang=language, redirect=quote(REDIRECT_URI, safe=""))
+    return (
+        f"{AUTHORIZE_URL}?source=app&locale={language}&response_type=code"
+        f"&client_id={CLIENT_ID}&scope=openid+supercardApp"
+        f"&redirect_uri={quote(REDIRECT_URI, safe='')}"
+    )
 
 
 def _extract_code(value: str) -> str | None:
     """Accept either a bare code, a full redirect URL, or a query fragment.
 
-    A URL that carries no `code` returns None rather than being passed through as
-    if it were a code: pasting the wrong URL is the most common mistake here, and
-    sending it to the token endpoint turns a clear "wrong URL" into a confusing
-    credential error.
+    A URL without ``code`` returns None rather than being passed through as if it
+    were a code: pasting the wrong URL is the common mistake, and sending it to
+    the token endpoint turns a clear "wrong URL" into a credential error.
     """
     value = value.strip()
     is_url = value.startswith(("http://", "https://"))
     if "code=" in value:
         if is_url:
             return parse_qs(urlparse(value).query).get("code", [None])[0]
-        # e.g. "?code=abc&tokenRefresh=false"
         return parse_qs(value.lstrip("?")).get("code", [None])[0]
     if is_url or " " in value or "://" in value:
         return None
     return value or None
 
 
-class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
+def _account_number(account: dict[str, Any]) -> str | None:
+    """Pull the Supercard number out of ``user/account/full``.
+
+    The exact key has not been observed on a live account yet (see
+    docs/API-NOTES.md), so several plausible spellings are tried.
+    """
+    if not isinstance(account, dict):
+        return None
+    supercard = account.get("supercard")
+    card = account.get("card")
+    candidates = [
+        account.get("supercardNumber"),
+        supercard.get("supercardNumber") if isinstance(supercard, dict) else None,
+        card.get("number") if isinstance(card, dict) else None,
+    ]
+    for candidate in candidates:
+        if candidate:
+            return str(candidate)
+    return None
+
+
+class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     """Set up one Coop Supercard account."""
 
     VERSION = 1
+    DOMAIN = DOMAIN
 
     def __init__(self) -> None:
+        super().__init__()
         self._language = DEFAULT_LANGUAGE
+        self._manual_refresh_token: str | None = None
+        self._manual_id_token: str | None = None
+
+    @property
+    def logger(self) -> logging.Logger:
+        return _LOGGER
+
+    # ------------------------------------------------------------ entry point
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Choose between the browser flow and the manual fallback."""
+        if user_input is not None:
+            if user_input.get("path") == "manual":
+                return await self.async_step_manual()
+            # Pick the single registered implementation and start OAuth.
+            return await super().async_step_user()
+        return self.async_show_menu(step_id="user", menu_options=["browser", "manual"])
+
+    async def async_step_browser(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Enter the standard OAuth2 authorize step."""
+        return await super().async_step_user(user_input)
+
+    # ------------------------------------------------------------ OAuth hooks
+
+    @property
+    def extra_authorize_data(self) -> dict[str, Any]:
+        """Provider-specific query parameters."""
+        return {
+            "source": "app",
+            "locale": self._language,
+            "scope": "openid supercardApp",
+        }
+
+    async def async_oauth_create_entry(self, data: dict) -> ConfigFlowResult:
+        """Verify the freshly issued session before storing it.
+
+        A token can be well-formed and still useless; reading
+        ``user/account/full`` is the only proof the account is reachable.
+        """
+        token = data["token"]
+        refresh_token = token["refresh_token"]
+        id_token = token.get("id_token")
+        result = await self._create_entry_from_tokens(refresh_token, id_token)
+        if result["type"] == "create_entry":
+            return result
+        # Map the helper's abort reasons onto the OAuth flow's own vocabulary.
+        return self.async_abort(reason=result.get("reason", "oauth_error"))
+
+    # ----------------------------------------------------------- manual flow
+
+    async def async_step_manual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Paste-the-URL fallback for when Coop refuses HA's redirect URI."""
         errors: dict[str, str] = {}
         placeholders = {"authorize_url": _authorize_link(self._language)}
 
@@ -99,14 +183,13 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
             self._language = user_input.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
             placeholders = {"authorize_url": _authorize_link(self._language)}
             session = async_get_clientsession(self.hass)
-            method = user_input["method"]
             value = user_input["value"].strip()
 
             refresh_token: str | None = None
             id_token: str | None = None
 
             try:
-                if method == "redirect_url":
+                if user_input["method"] == "redirect_url":
                     code = _extract_code(value)
                     if not code:
                         errors["base"] = "invalid_url"
@@ -130,47 +213,50 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
 
             if not errors and refresh_token:
-                # Prove the session can actually read protected data before we
-                # create an entry: a token can be well-formed and still useless.
-                client = SupercardClient(
-                    session,
-                    refresh_token=refresh_token,
-                    id_token=id_token,
-                    language=self._language,
-                )
-                try:
-                    account = await client.async_get_account()
-                except SupercardAuthError:
-                    errors["base"] = "invalid_auth"
-                except (SupercardConnectionError, SupercardError):
-                    errors["base"] = "cannot_connect"
-                else:
-                    number = _account_number(account) or "Supercard"
-                    await self.async_set_unique_id(f"supercard_{number}")
-                    self._abort_if_unique_id_configured()
-                    return self.async_create_entry(
-                        title=f"Coop Supercard ({number})",
-                        data={
-                            CONF_REFRESH_TOKEN: client.refresh_token,
-                            CONF_ID_TOKEN: client.id_token,
-                            CONF_LANGUAGE: self._language,
-                            CONF_DEVICE_ID: client.device_id,
-                        },
-                    )
+                self._manual_refresh_token = refresh_token
+                self._manual_id_token = id_token
+                return await self._create_entry_from_tokens(refresh_token, id_token)
 
         return self.async_show_form(
-            step_id="user",
-            data_schema=STEP_USER_SCHEMA,
+            step_id="manual",
+            data_schema=MANUAL_SCHEMA,
             errors=errors,
             description_placeholders=placeholders,
         )
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry) -> OptionsFlow:
-        return SupercardOptionsFlow()
+    # ---------------------------------------------------------------- shared
 
-    # ------------------------------------------------------------- reauth
+    async def _create_entry_from_tokens(
+        self, refresh_token: str, id_token: str | None
+    ) -> ConfigFlowResult:
+        session = async_get_clientsession(self.hass)
+        client = SupercardClient(
+            session,
+            refresh_token=refresh_token,
+            id_token=id_token,
+            language=self._language,
+        )
+        try:
+            account = await client.async_get_account()
+        except SupercardAuthError:
+            return self.async_abort(reason="invalid_auth")
+        except (SupercardConnectionError, SupercardError):
+            return self.async_abort(reason="cannot_connect")
+
+        number = _account_number(account) or "Supercard"
+        await self.async_set_unique_id(f"supercard_{number}")
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=f"Coop Supercard ({number})",
+            data={
+                CONF_REFRESH_TOKEN: client.refresh_token,
+                CONF_ID_TOKEN: client.id_token,
+                CONF_LANGUAGE: self._language,
+                CONF_DEVICE_ID: client.device_id,
+            },
+        )
+
+    # ---------------------------------------------------------------- reauth
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
@@ -178,10 +264,10 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for a fresh artefact when the refresh token died.
+        """Ask for a fresh login when the refresh token died.
 
-        A rotated token that was persisted too late, or a provider-side
-        revocation, both land here instead of silently showing stale points.
+        A rotated token persisted too late, or a provider-side revocation, both
+        land here instead of silently showing stale points.
         """
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         assert entry is not None
@@ -226,10 +312,15 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=STEP_USER_SCHEMA,
+            data_schema=MANUAL_SCHEMA,
             errors=errors,
             description_placeholders=placeholders,
         )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry) -> OptionsFlow:
+        return SupercardOptionsFlow()
 
 
 class SupercardOptionsFlow(OptionsFlow):
@@ -250,32 +341,9 @@ class SupercardOptionsFlow(OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Optional(CONF_SCAN_INTERVAL, default=current): vol.All(
-                        vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL.total_seconds() / 60, max=1440)
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_SCAN_INTERVAL.total_seconds() / 60, max=1440),
                     )
                 }
             ),
         )
-
-
-def _account_number(account: dict[str, Any]) -> str | None:
-    """Pull the Supercard number out of `user/account/full`.
-
-    The exact key has not been observed on a live account yet (see
-    docs/API-NOTES.md), so several plausible spellings are tried and the caller
-    falls back to a generic title.
-    """
-    if not isinstance(account, dict):
-        return None
-    candidates = [
-        account.get("supercardNumber"),
-        (account.get("supercard") or {}).get("supercardNumber")
-        if isinstance(account.get("supercard"), dict)
-        else None,
-        (account.get("card") or {}).get("number")
-        if isinstance(account.get("card"), dict)
-        else None,
-    ]
-    for candidate in candidates:
-        if candidate:
-            return str(candidate)
-    return None

@@ -3,17 +3,12 @@
     "step": {
       "user": {
         "title": "Coop Supercard",
-        "description": "Coop's login server blocks non-browser clients, so this integration cannot ask for your password. Log in once in a browser instead.\n\n1. Open this link and complete the login (and any 2FA):\n{authorize_url}\n2. When the browser lands on a page showing `code=` in its address bar, copy the whole URL.\n3. Paste it below. The token is stored in the config entry and refreshed automatically from then on.",
-        "data": {
-          "method": "What are you pasting?",
-          "value": "Redirect URL or refresh token",
-          "language": "Language"
+        "description": "Choose how to sign in. The browser login is the normal path.",
+        "menu_options": {
+          "browser": "Log in via browser (recommended)",
+          "manual": "Paste a URL manually"
         },
-        "data_description": {
-          "method": "Pick redirect URL for the normal path. A refresh token only works if you already extracted one.",
-          "value": "The complete URL from the address bar after login, e.g. https://api.supercard.ch/auth-redirects/...?language=de&code=ST-1234...",
-          "language": "Language used for the API responses (de, fr, it)."
-        }
+        "data": {}
       },
       "reauth_confirm": {
         "title": "Coop Supercard login expired",
@@ -22,6 +17,21 @@
           "method": "What are you pasting?",
           "value": "Redirect URL or refresh token",
           "language": "Language"
+        },
+        "step_id": "reauth_confirm"
+      },
+      "manual": {
+        "title": "Manual sign-in",
+        "description": "If Coop refuses to redirect back to Home Assistant, log in via this link and paste the URL you land on.\n\n{authorize_url}",
+        "data": {
+          "method": "What are you pasting?",
+          "value": "Redirect URL or refresh token",
+          "language": "Language"
+        },
+        "data_description": {
+          "method": "Pick redirect URL for the normal path.",
+          "value": "The complete URL from the address bar after login.",
+          "language": "Language used for the API responses (de, fr, it)."
         }
       }
     },
@@ -50,23 +60,49 @@
   },
   "entity": {
     "sensor": {
-      "points": {"name": "Superpoints"},
-      "card_number": {"name": "Card number"},
-      "active_coupons": {"name": "Active coupons"},
-      "open_coupons": {"name": "Available coupons"},
-      "coupon_expiry": {"name": "Next coupon expiry"},
-      "passes": {"name": "Collection passes"},
-      "nearest_reward": {"name": "Closest collection pass"}
+      "points": {
+        "name": "Superpoints"
+      },
+      "card_number": {
+        "name": "Card number"
+      },
+      "active_coupons": {
+        "name": "Active coupons"
+      },
+      "open_coupons": {
+        "name": "Available coupons"
+      },
+      "coupon_expiry": {
+        "name": "Next coupon expiry"
+      },
+      "passes": {
+        "name": "Collection passes"
+      },
+      "nearest_reward": {
+        "name": "Closest collection pass"
+      }
     },
     "binary_sensor": {
-      "coupon_expiring": {"name": "Coupon expiring soon"},
-      "coupon_slots_free": {"name": "Coupon slots free"},
-      "pass_reward_ready": {"name": "Collection pass complete"},
-      "session_valid": {"name": "Session valid"}
+      "coupon_expiring": {
+        "name": "Coupon expiring soon"
+      },
+      "coupon_slots_free": {
+        "name": "Coupon slots free"
+      },
+      "pass_reward_ready": {
+        "name": "Collection pass complete"
+      },
+      "session_valid": {
+        "name": "Session valid"
+      }
     },
     "button": {
-      "activate_coupons": {"name": "Activate available coupons"},
-      "refresh": {"name": "Refresh now"}
+      "activate_coupons": {
+        "name": "Activate available coupons"
+      },
+      "refresh": {
+        "name": "Refresh now"
+      }
     }
   }
 }

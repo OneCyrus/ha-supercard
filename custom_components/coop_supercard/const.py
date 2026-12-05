@@ -20,11 +20,8 @@ REDIRECT_URI = (
     "https://api.supercard.ch/auth-redirects/api/v1/public/auth-redirects"
     "/post-authorize/redirect?language=de"
 )
-AUTHORIZE_URL = (
-    "https://login.supercard.ch/cas/oidc/authorize"
-    "?source=app&locale={lang}&response_type=code&client_id=" + CLIENT_ID +
-    "&scope=openid+supercardApp&redirect_uri={redirect}"
-)
+AUTHORIZE_URL = f"{TOKEN_HOST}/cas/oidc/authorize"
+TOKEN_ENDPOINT = f"{TOKEN_HOST}/cas/oidc/token"
 
 X_CLIENT_ID = "APP_SUPERCARD"
 

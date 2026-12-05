@@ -44,48 +44,40 @@ so the activate button fills free slots and stops.
 Copy `custom_components/coop_supercard` into your `config/custom_components/`
 directory and restart.
 
-## Setup: you log in once in a browser
+## Setup: sign in through the browser
 
-Coop's login server (`login.supercard.ch`) is behind DataDome and answers **HTTP
-403 with an empty page** to any non-browser client — curl, requests, aiohttp, all
-of it. There is no OTP or app-password shortcut, and a username/password form in
-Home Assistant could never work. So the integration does not ask for your
-password. It takes the one artefact a real browser produces.
+Home Assistant asks Coop for authorization and Coop redirects straight back to
+your instance's `/auth/external/callback` — the normal OAuth flow, no copying
+anything out of an address bar.
 
-**Important:** the API bearer token is a full account session. Treat the values
-below like a password.
+The one catch is Coop's login server. It sits behind DataDome and answers **403
+with an empty page** to any non-browser client, which is why this integration
+cannot simply ask for your password and post it. The browser login sidesteps that
+entirely: your own browser is the client.
 
-### Step 1 — get the code
+**If Coop refuses the redirect back to Home Assistant** (its redirect allow-list
+could not be verified offline), the dialog offers *"Paste a URL manually"* as a
+fallback:
 
-Run the helper on a machine with a real browser (your laptop, not the HA host):
+1. Run `scripts/get_refresh_token.py` on a machine with a browser, or open the
+   link the dialog shows.
+2. Log in. You land on `api.supercard.ch/auth-redirects/...?code=ST-…` — that page
+   may look broken or blank; **that is expected**, the app intercepts this
+   redirect before it renders.
+3. Copy the whole URL and paste it.
 
-```bash
-python3 scripts/get_refresh_token.py
-```
+Both paths end identically: the session is verified against
+`user/account/full` before the entry is created, so a token that cannot read data
+never produces a broken integration.
 
-It opens the Coop login in your browser. Log in (including 2FA). The browser then
-lands on `api.supercard.ch/auth-redirects/...?code=ST-…`. **That page may look
-broken or blank — that is expected**, the app intercepts this redirect before it
-renders. Copy the whole URL from the address bar.
-
-Alternatively, open the URL the integration shows you in the setup dialog, log
-in, and copy the resulting URL.
-
-### Step 2 — paste it into Home Assistant
-
-In the setup dialog choose *"Paste the full URL from the browser"* and paste the
-URL. The integration extracts `code`, exchanges it for tokens, verifies the
-session against `user/account/full`, and only then creates the entry.
-
-You can also paste a bare refresh token if you obtained one another way.
+**Treat the refresh token like a password** — it is a full account session.
 
 ### Why it stays working
 
-The refresh token is stored in the config entry and rotated automatically:
-Coop issues a **new** refresh token on every grant, and the integration persists
-the new pair immediately. If Coop ever rejects it (revoked, or the entry was
-restored from a backup taken before a rotation), the integration raises a proper
-reauth prompt instead of quietly showing stale points.
+Coop issues a **new** refresh token on every grant and invalidates the old one.
+The integration persists the rotated pair immediately; if Coop later rejects it
+(revoked, or an entry restored from an older backup), you get a proper reauth
+prompt instead of silently stale points.
 
 ## Options
 
@@ -112,6 +104,8 @@ reauth prompt instead of quietly showing stale points.
 ```bash
 python3 tests/test_api_parsing.py   # parsers against captured live payloads
 python3 tests/test_entities.py      # entity values, polarity, attributes
+python3 tests/test_config_flow.py   # menu, manual path, failure paths
+python3 tests/test_oauth.py         # token normalisation + rotation
 ```
 
 The fixtures in `fixtures/` are real captured API responses, so

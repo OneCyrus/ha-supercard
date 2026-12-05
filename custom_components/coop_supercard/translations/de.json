@@ -3,17 +3,12 @@
     "step": {
       "user": {
         "title": "Coop Supercard",
-        "description": "Der Login-Server von Coop blockiert Nicht-Browser-Clients, deshalb kann diese Integration kein Passwort abfragen. Melde dich einmal im Browser an.\n\n1. Öffne diesen Link und schliesse den Login ab (inkl. 2FA):\n{authorize_url}\n2. Wenn der Browser auf einer Seite mit `code=` in der Adresszeile landet, kopiere die ganze URL.\n3. Füge sie unten ein. Das Token wird im Config-Eintrag gespeichert und danach automatisch erneuert.",
-        "data": {
-          "method": "Was fügst du ein?",
-          "value": "Redirect-URL oder Refresh-Token",
-          "language": "Sprache"
+        "description": "Wähle, wie du dich anmeldest. Der Browser-Login ist der normale Weg.",
+        "menu_options": {
+          "browser": "Im Browser anmelden (empfohlen)",
+          "manual": "URL manuell einfügen"
         },
-        "data_description": {
-          "method": "Normalerweise Redirect-URL. Ein Refresh-Token geht nur, wenn du bereits eines hast.",
-          "value": "Die komplette URL aus der Adresszeile nach dem Login, z.B. https://api.supercard.ch/auth-redirects/...?language=de&code=ST-1234...",
-          "language": "Sprache der API-Antworten (de, fr, it)."
-        }
+        "data": {}
       },
       "reauth_confirm": {
         "title": "Coop Supercard Login abgelaufen",
@@ -22,6 +17,21 @@
           "method": "Was fügst du ein?",
           "value": "Redirect-URL oder Refresh-Token",
           "language": "Sprache"
+        },
+        "step_id": "reauth_confirm"
+      },
+      "manual": {
+        "title": "Manuell anmelden",
+        "description": "Falls Coop die Weiterleitung an Home Assistant ablehnt: melde dich über diesen Link an und füge die URL ein, auf der du landest.\n\n{authorize_url}",
+        "data": {
+          "method": "Was fügst du ein?",
+          "value": "Redirect-URL oder Refresh-Token",
+          "language": "Sprache"
+        },
+        "data_description": {
+          "method": "Normalerweise Redirect-URL. Ein Refresh-Token geht nur, wenn du bereits eines hast.",
+          "value": "Die komplette URL aus der Adresszeile nach dem Login.",
+          "language": "Sprache der API-Antworten (de, fr, it)."
         }
       }
     },
@@ -50,23 +60,49 @@
   },
   "entity": {
     "sensor": {
-      "points": {"name": "Superpunkte"},
-      "card_number": {"name": "Kartennummer"},
-      "active_coupons": {"name": "Aktive Bons"},
-      "open_coupons": {"name": "Verfügbare Bons"},
-      "coupon_expiry": {"name": "Nächster Bon-Ablauf"},
-      "passes": {"name": "Sammelpässe"},
-      "nearest_reward": {"name": "Nächster Sammelpass"}
+      "points": {
+        "name": "Superpunkte"
+      },
+      "card_number": {
+        "name": "Kartennummer"
+      },
+      "active_coupons": {
+        "name": "Aktive Bons"
+      },
+      "open_coupons": {
+        "name": "Verfügbare Bons"
+      },
+      "coupon_expiry": {
+        "name": "Nächster Bon-Ablauf"
+      },
+      "passes": {
+        "name": "Sammelpässe"
+      },
+      "nearest_reward": {
+        "name": "Nächster Sammelpass"
+      }
     },
     "binary_sensor": {
-      "coupon_expiring": {"name": "Bon läuft bald ab"},
-      "coupon_slots_free": {"name": "Freie Bon-Plätze"},
-      "pass_reward_ready": {"name": "Sammelpass voll"},
-      "session_valid": {"name": "Sitzung gültig"}
+      "coupon_expiring": {
+        "name": "Bon läuft bald ab"
+      },
+      "coupon_slots_free": {
+        "name": "Freie Bon-Plätze"
+      },
+      "pass_reward_ready": {
+        "name": "Sammelpass voll"
+      },
+      "session_valid": {
+        "name": "Sitzung gültig"
+      }
     },
     "button": {
-      "activate_coupons": {"name": "Verfügbare Bons aktivieren"},
-      "refresh": {"name": "Jetzt aktualisieren"}
+      "activate_coupons": {
+        "name": "Verfügbare Bons aktivieren"
+      },
+      "refresh": {
+        "name": "Jetzt aktualisieren"
+      }
     }
   }
 }

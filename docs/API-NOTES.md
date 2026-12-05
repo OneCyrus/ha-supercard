@@ -221,3 +221,44 @@ every `protected` route answers 401 with a 1-byte body, a request without
 `X-Client-ID` answers 400 `InvalidInputParameterError`, and the OIDC token
 endpoint answers `400 {"error":"invalid_grant"}` for a bogus grant (i.e. it is
 reachable and not behind DataDome, while `/cas/oidc/authorize` is).
+
+## Addendum: the browser/OAuth path (2026-12-05)
+
+Probed after 0.1.0 shipped, to answer "can the config flow do the browser flow directly?"
+
+**Yes, structurally** — but with a caveat that shaped the design.
+
+What the probes established:
+
+| Probe | Result |
+| --- | --- |
+| `POST /cas/oidc/token` with a malformed `redirect_uri` | `400 invalid_request` |
+| `POST /cas/oidc/token` with any well-formed `redirect_uri` | `400 invalid_grant` (identical) |
+| `POST /cas/oidc/token` with `client_secret_basic` | grant processed |
+| `POST /cas/oidc/token` with client creds in the form body | `401` |
+| `GET/POST /cas/oidc/{register,clients,device_authorization}` | `403` DataDome |
+| `GET /cas/oidc/authorize` in headless curl | `403` DataDome |
+| `GET /cas/oidc/authorize` in a real Chromium (this IP) | DataDome Device Check interstitial |
+
+So:
+
+1. The token endpoint **validates `redirect_uri` syntax but not its value** at
+   grant time. Whether a code is bound to the redirect URI it was minted for can
+   only be observed with a live code, which requires passing the authorize gate.
+2. Client authentication **is** `client_secret_basic`. Form-field credentials
+   get 401 — the original patchright flow used a browser for everything and never
+   showed this.
+3. The authorize endpoint is DataDome-gated hard enough that even a real Chromium
+   from a datacentre IP gets the device check. A residential browser passes.
+
+Design consequence: the integration now runs HA's standard
+`AbstractOAuth2FlowHandler` against Coop with
+`token_auth_method = "client_secret_basic"`, and keeps the 0.1.0 paste-the-URL
+path as an explicit fallback in the same dialog. If Coop does accept Home
+Assistant's `/auth/external/callback`, users never see the fallback; if it does
+not, they are one click away from the working path instead of stuck.
+
+Coop's token response omits `access_token` and `expires_in`. Home Assistant
+aborts the flow with `oauth_error` when `expires_in` is missing, so both are
+synthesised — `access_token` from `id_token` (which is exactly the bearer
+`api.supercard.ch` accepts, per the app), and a 1 h lifetime.

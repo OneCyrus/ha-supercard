@@ -115,7 +115,57 @@ _stub(
     ConfigEntryAuthFailed=type("A", (Exception,), {}),
     HomeAssistantError=type("B", (Exception,), {}),
 )
+class _FakeOAuth2FlowHandler:
+    """Stand-in for AbstractOAuth2FlowHandler.
+
+    The real class drives the browser callback; these tests exercise the manual
+    path and the shared entry creation, so only its flow plumbing is needed.
+    """
+
+    DOMAIN = None
+
+    def __init_subclass__(cls, **kwargs):
+        # Real HA's ConfigFlow accepts domain=... as a class keyword.
+        super().__init_subclass__()
+
+    def __init__(self):
+        self.context = {}
+        self.hass = types.SimpleNamespace(config_entries=FakeEntries())
+
+    async def async_step_user(self, user_input=None):
+        return {"type": "form", "step_id": "pick_implementation"}
+
+    async def async_set_unique_id(self, uid):
+        self._unique = uid
+
+    def _abort_if_unique_id_configured(self):
+        pass
+
+    def async_show_form(self, step_id, data_schema=None, errors=None,
+                        description_placeholders=None, **kw):
+        return {"type": "form", "step_id": step_id, "errors": errors or {},
+                "placeholders": description_placeholders or {}, "schema": data_schema}
+
+    def async_show_menu(self, step_id, menu_options):
+        return {"type": "menu", "step_id": step_id, "options": menu_options}
+
+    def async_create_entry(self, title, data):
+        return {"type": "create_entry", "title": title, "data": data}
+
+    def async_abort(self, reason):
+        return {"type": "abort", "reason": reason}
+
+
 _stub("homeassistant.helpers")
+_stub(
+    "homeassistant.helpers.config_entry_oauth2_flow",
+    AbstractOAuth2FlowHandler=_FakeOAuth2FlowHandler,
+    LocalOAuth2Implementation=type("LocalOAuth2Implementation", (), {}),
+    OAuth2TokenRequestError=type("OAuth2TokenRequestError", (Exception,), {}),
+    OAuth2TokenRequestReauthError=type("Reauth", (Exception,), {}),
+    async_get_redirect_uri=lambda hass: "https://ha.example.com/auth/external/callback",
+    AbstractAuthorizationCodeImplementation=type("A", (), {}),
+)
 _stub("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: None)
 
 _aio = _stub("aiohttp")
@@ -247,14 +297,21 @@ def fresh_flow():
     return flow
 
 
-def test_form_shown_first_with_authorize_link():
+def test_menu_offers_browser_and_manual():
     flow = fresh_flow()
     result = run(flow.async_step_user(None))
+    assert result["type"] == "menu", result
+    assert result["options"] == ["browser", "manual"]
+
+
+def test_manual_step_shows_authorize_link():
+    flow = fresh_flow()
+    result = run(flow.async_step_manual(None))
     assert result["type"] == "form"
-    assert "authorize_url" in result["placeholders"]
-    assert result["placeholders"]["authorize_url"].startswith("https://login.supercard.ch/cas/oidc/authorize")
-    assert "client_id=api.supercard.ch" in result["placeholders"]["authorize_url"]
-    assert "response_type=code" in result["placeholders"]["authorize_url"]
+    url = result["placeholders"]["authorize_url"]
+    assert url.startswith("https://login.supercard.ch/cas/oidc/authorize")
+    assert "client_id=api.supercard.ch" in url
+    assert "response_type=code" in url
 
 
 def test_redirect_url_creates_entry():
@@ -263,7 +320,7 @@ def test_redirect_url_creates_entry():
     Scripted.calls = []
     flow = fresh_flow()
     result = run(
-        flow.async_step_user(
+        flow.async_step_manual(
             {"method": "redirect_url", "value": "https://api.supercard.ch/auth-redirects/x?language=de&code=ST-123-abc", "language": "de"}
         )
     )
@@ -280,7 +337,7 @@ def test_bare_code_accepted():
     Scripted.outcome = "ok"
     Scripted.calls = []
     flow = fresh_flow()
-    result = run(flow.async_step_user({"method": "redirect_url", "value": "ST-999", "language": "de"}))
+    result = run(flow.async_step_manual({"method": "redirect_url", "value": "ST-999", "language": "de"}))
     assert result["type"] == "create_entry"
     assert "exchange:ST-999" in Scripted.calls
 
@@ -291,7 +348,7 @@ def test_url_without_code_rejected_without_network():
     Scripted.calls = []
     flow = fresh_flow()
     result = run(
-        flow.async_step_user({"method": "redirect_url", "value": "https://api.supercard.ch/nothing", "language": "de"})
+        flow.async_step_manual({"method": "redirect_url", "value": "https://api.supercard.ch/nothing", "language": "de"})
     )
     assert result["type"] == "form"
     assert result["errors"]["base"] == "invalid_url"
@@ -303,7 +360,7 @@ def test_rejected_code_shows_invalid_auth():
     Scripted.outcome = "bad_code"
     flow = fresh_flow()
     result = run(
-        flow.async_step_user({"method": "redirect_url", "value": "https://x/y?code=dead", "language": "de"})
+        flow.async_step_manual({"method": "redirect_url", "value": "https://x/y?code=dead", "language": "de"})
     )
     assert result["type"] == "form"
     assert result["errors"]["base"] == "invalid_auth"
@@ -314,9 +371,11 @@ def test_token_that_cannot_read_data_is_rejected():
     cfg.SupercardClient = Scripted
     Scripted.outcome = "no_access"
     flow = fresh_flow()
-    result = run(flow.async_step_user({"method": "refresh_token", "value": "rt-x", "language": "de"}))
-    assert result["type"] == "form"
-    assert result["errors"]["base"] == "invalid_auth", result
+    result = run(flow.async_step_manual({"method": "refresh_token", "value": "rt-x", "language": "de"}))
+    # Entry creation is the only place the session is proven; a token that
+    # exchanges but cannot read data must abort, never create an entry.
+    assert result["type"] == "abort", result
+    assert result["reason"] == "invalid_auth", result
 
 
 def test_refresh_token_method():
@@ -324,7 +383,7 @@ def test_refresh_token_method():
     Scripted.outcome = "ok"
     Scripted.calls = []
     flow = fresh_flow()
-    result = run(flow.async_step_user({"method": "refresh_token", "value": "rt-pasted", "language": "fr"}))
+    result = run(flow.async_step_manual({"method": "refresh_token", "value": "rt-pasted", "language": "fr"}))
     assert result["type"] == "create_entry"
     assert result["data"][const.CONF_LANGUAGE] == "fr"
     assert Scripted.calls == ["init", "refresh", "init", "account"]
@@ -332,7 +391,7 @@ def test_refresh_token_method():
 
 def test_language_changes_authorize_link():
     flow = fresh_flow()
-    result = run(flow.async_step_user({"method": "redirect_url", "value": "", "language": "it"}))
+    result = run(flow.async_step_manual({"method": "redirect_url", "value": "", "language": "it"}))
     assert result["type"] == "form"
     assert "locale=it" in result["placeholders"]["authorize_url"]
 
