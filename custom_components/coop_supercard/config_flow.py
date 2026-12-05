@@ -109,6 +109,20 @@ def _account_number(account: dict[str, Any]) -> str | None:
     return None
 
 
+def _register_implementation(hass) -> None:
+    """Register the OAuth2 implementation if it is not there yet.
+
+    Idempotent: re-registering the same domain/implementation is harmless, and
+    this must be safe to call on every flow start (initial setup as well as
+    reauth, where the entry and therefore ``async_setup`` may or may not exist).
+    """
+    from .oauth import SupercardOAuth2Implementation
+
+    SupercardConfigFlow.async_register_implementation(
+        hass, SupercardOAuth2Implementation(hass)
+    )
+
+
 class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     """Set up one Coop Supercard account."""
 
@@ -141,7 +155,15 @@ class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     async def async_step_browser(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Enter the standard OAuth2 authorize step."""
+        """Enter the standard OAuth2 authorize step.
+
+        The implementation is registered here rather than in ``async_setup``:
+        ``async_setup`` only runs once a config entry exists (it is invoked from
+        config-entry setup), so on a *first* UI setup it has not run yet and the
+        base handler would abort with ``missing_configuration``. Registering from
+        the flow itself makes a fresh setup work without an entry present.
+        """
+        _register_implementation(self.hass)
         return await super().async_step_user(user_input)
 
     # ------------------------------------------------------------ OAuth hooks

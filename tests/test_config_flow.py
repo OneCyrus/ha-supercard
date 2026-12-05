@@ -115,6 +115,24 @@ _stub(
     ConfigEntryAuthFailed=type("A", (Exception,), {}),
     HomeAssistantError=type("B", (Exception,), {}),
 )
+class _FakeLocalOAuth2Implementation:
+    """Accepts the real constructor signature so subclasses can call super()."""
+
+    token_auth_method = "client_secret_post"
+
+    def __init__(self, hass, domain, client_id, client_secret, authorize_url, token_url):
+        self.hass = hass
+        self._domain = domain
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.authorize_url = authorize_url
+        self.token_url = token_url
+
+    @property
+    def redirect_uri(self):
+        return "https://ha.example.com/auth/external/callback"
+
+
 class _FakeOAuth2FlowHandler:
     """Stand-in for AbstractOAuth2FlowHandler.
 
@@ -124,13 +142,13 @@ class _FakeOAuth2FlowHandler:
 
     DOMAIN = None
 
+    def __init__(self, *args, **kwargs):
+        self.context = {}
+        self.hass = types.SimpleNamespace(config_entries=FakeEntries())
+
     def __init_subclass__(cls, **kwargs):
         # Real HA's ConfigFlow accepts domain=... as a class keyword.
         super().__init_subclass__()
-
-    def __init__(self):
-        self.context = {}
-        self.hass = types.SimpleNamespace(config_entries=FakeEntries())
 
     async def async_step_user(self, user_input=None):
         return {"type": "form", "step_id": "pick_implementation"}
@@ -157,10 +175,19 @@ class _FakeOAuth2FlowHandler:
 
 
 _stub("homeassistant.helpers")
+REGISTERED: list[tuple] = []
+
+
+def _record_register(cls, hass, impl):
+    REGISTERED.append((cls, hass, impl))
+
+
+_FakeOAuth2FlowHandler.async_register_implementation = classmethod(_record_register)
+
 _stub(
     "homeassistant.helpers.config_entry_oauth2_flow",
     AbstractOAuth2FlowHandler=_FakeOAuth2FlowHandler,
-    LocalOAuth2Implementation=type("LocalOAuth2Implementation", (), {}),
+    LocalOAuth2Implementation=_FakeLocalOAuth2Implementation,
     OAuth2TokenRequestError=type("OAuth2TokenRequestError", (Exception,), {}),
     OAuth2TokenRequestReauthError=type("Reauth", (Exception,), {}),
     async_get_redirect_uri=lambda hass: "https://ha.example.com/auth/external/callback",
@@ -402,6 +429,34 @@ def test_options_flow_has_minimum():
     result = run(flow.async_step_init(None))
     assert result["type"] == "form"
     assert result["step_id"] == "init"
+
+
+def test_browser_step_registers_implementation_before_asking_ha():
+    """Guards the missing_configuration bug.
+
+    ``async_setup`` only runs when a config entry is set up, so on a first UI
+    setup it has not run yet. If the flow does not register the implementation
+    itself, HA's base handler finds none and aborts with missing_configuration.
+    """
+    REGISTERED.clear()
+    flow = fresh_flow()
+    result = run(flow.async_step_browser(None))
+    assert REGISTERED, "flow must register the OAuth2 implementation on entry"
+    cls, hass, impl = REGISTERED[-1]
+    assert cls is cfg.SupercardConfigFlow
+    assert hass is flow.hass
+    # The registered object must be our real implementation, not a stub.
+    assert type(impl).__name__ == "SupercardOAuth2Implementation"
+    assert impl.token_auth_method == "client_secret_basic"
+    # After registering, the stub base handler is reached (it returns its own form).
+    assert result["type"] == "form"
+
+
+def test_async_setup_does_not_import_config_flow_at_module_scope():
+    """A module-level import of config_flow from __init__ would be circular."""
+    source = (ROOT / "custom_components" / "coop_supercard" / "__init__.py").read_text()
+    lines = [ln for ln in source.splitlines() if ln.startswith("from .config_flow")]
+    assert not lines, "config_flow must be imported lazily inside async_setup"
 
 
 def main() -> int:
