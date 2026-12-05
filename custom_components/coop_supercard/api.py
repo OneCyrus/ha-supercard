@@ -204,14 +204,19 @@ class SupercardClient:
         raw = f"{CLIENT_ID}:{CLIENT_SECRET}".encode()
         return "Basic " + base64.b64encode(raw).decode()
 
-    async def async_exchange_code(self, code: str) -> None:
-        """Exchange an authorization code for tokens. Used by the config flow."""
+    async def async_exchange_code(self, code: str, redirect_uri: str | None = None) -> None:
+        """Exchange an authorization code for tokens.
+
+        ``redirect_uri`` should be the URL the browser actually ended on. CAS may
+        bind the code to it, and sending a reconstructed constant instead would
+        produce ``invalid_grant`` for a perfectly good code.
+        """
         await self._token_request(
             {
                 "grant_type": "authorization_code",
                 "code": code,
                 "client_id": CLIENT_ID,
-                "redirect_uri": REDIRECT_URI,
+                "redirect_uri": redirect_uri or REDIRECT_URI,
             }
         )
 

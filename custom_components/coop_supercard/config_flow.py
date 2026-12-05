@@ -146,7 +146,10 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
                         client = SupercardClient(
                             session, refresh_token="", language=self._language
                         )
-                        await client.async_exchange_code(code)
+                        # The pasted URL is the redirect_uri the code was minted
+                        # for; a reconstruction could differ and break the grant.
+                        redirect_uri = value if value.startswith("http") else None
+                        await client.async_exchange_code(code, redirect_uri)
                         refresh_token, id_token = client.refresh_token, client.id_token
                 else:
                     client = SupercardClient(
@@ -237,7 +240,8 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
                         client = SupercardClient(
                             session, refresh_token="", language=self._language
                         )
-                        await client.async_exchange_code(code)
+                        redirect_uri = value if value.startswith("http") else None
+                        await client.async_exchange_code(code, redirect_uri)
                         refresh_token, id_token = client.refresh_token, client.id_token
                 else:
                     client = SupercardClient(

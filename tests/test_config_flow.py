@@ -282,8 +282,9 @@ class Scripted:
         self.device_id = "dev-1"
         Scripted.calls.append("init")
 
-    async def async_exchange_code(self, code):
+    async def async_exchange_code(self, code, redirect_uri=None):
         Scripted.calls.append(f"exchange:{code}")
+        Scripted.last_redirect_uri = redirect_uri
         if Scripted.outcome == "bad_code":
             raise api.SupercardAuthError("invalid_grant")
         self.id_token = "id-from-code"
@@ -341,6 +342,22 @@ def test_redirect_url_creates_entry():
     assert "7612345678" in result["title"]
     # proves the session was validated before the entry was made
     assert Scripted.calls == ["init", "exchange:ST-123-abc", "init", "account"]
+
+
+def test_pasted_url_is_sent_as_redirect_uri():
+    """The code may be bound to the URL it was minted for.
+
+    Sending a reconstructed constant instead of the pasted URL would produce
+    invalid_grant for a perfectly good code.
+    """
+    cfg.SupercardClient = Scripted
+    Scripted.outcome = "ok"
+    Scripted.calls = []
+    flow = fresh_flow()
+    url = "https://api.supercard.ch/auth-redirects/x?language=de&code=ST-777"
+    result = run(flow.async_step_user({"method": "redirect_url", "value": url, "language": "de"}))
+    assert result["type"] == "create_entry"
+    assert Scripted.last_redirect_uri == url
 
 
 def test_bare_code_accepted():

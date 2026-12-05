@@ -301,7 +301,7 @@ The integration therefore keeps both paths:
 `net.openid.appauth` in the DEX also explains the Basic client auth: AppAuth's
 `ClientSecretBasic` is the default for a confidential client.
 
-### Correction: the browser path is dead, not merely unverified
+### Correction (0.2.4): the failing URL was the manual one, so 0.2.3's reasoning was wrong
 
 User-reported symptom: picking the browser option made the browser **download a
 file** before any login form appeared. That is Coop rejecting an unregistered
@@ -323,3 +323,36 @@ Records corrected for future readers:
   flow is not a convenience fallback — it is the only path.
 
 0.2.3 removes the browser option so no user hits the download again.
+
+
+#### What 0.2.3 got wrong
+
+The report "it forces to download a redirect file even before login" came from the
+**manual** path, not the browser path. 0.2.3 removed the browser option on the
+assumption it was the browser flow; that diagnosis was wrong and the removal was
+based on it.
+
+The manual path opens the app's own authorize URL with the app's redirect_uri, so
+DataDome is still in front of it:
+
+```
+GET /cas/oidc/authorize?source=app&locale=de&response_type=code
+    &client_id=api.supercard.ch&scope=openid+supercardApp
+    &redirect_uri=https://api.supercard.ch/auth-redirects/.../post-authorize/redirect
+→ 403, X-DataDome: protected, X-DataDomeResponse: 403
+```
+
+A browser that receives that with a non-HTML content type offers to save it. That
+is the download. So the download is DataDome, not an unregistered redirect — the
+earlier "download = rejected redirect_uri" claim was reasoning from a symptom
+without a matching response.
+
+Consequence: **the link is not a shortcut through the gate.** It is the app's URL,
+and the app works because it is the app: native WebView, known client, no ad
+blocker, a device that has solved the challenge before. Handing that URL to Safari
+changes the client, which is exactly what DataDome inspects.
+
+The practical path is therefore `scripts/get_refresh_token.py` driven by a browser
+that already passes the challenge (the one you use for supercard.ch), or any other
+route that yields a refresh token. Correcting 0.2.3's removal is a separate
+decision and is not silently reverted here.
