@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Coop Supercard",
+        "description": "Der Login-Server von Coop blockiert Nicht-Browser-Clients, deshalb kann diese Integration kein Passwort abfragen. Melde dich einmal im Browser an.\n\n1. Öffne diesen Link und schliesse den Login ab (inkl. 2FA):\n{authorize_url}\n2. Wenn der Browser auf einer Seite mit `code=` in der Adresszeile landet, kopiere die ganze URL.\n3. Füge sie unten ein. Das Token wird im Config-Eintrag gespeichert und danach automatisch erneuert.",
+        "data": {
+          "method": "Was fügst du ein?",
+          "value": "Redirect-URL oder Refresh-Token",
+          "language": "Sprache"
+        },
+        "data_description": {
+          "method": "Normalerweise Redirect-URL. Ein Refresh-Token geht nur, wenn du bereits eines hast.",
+          "value": "Die komplette URL aus der Adresszeile nach dem Login, z.B. https://api.supercard.ch/auth-redirects/...?language=de&code=ST-1234...",
+          "language": "Sprache der API-Antworten (de, fr, it)."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Coop Supercard Login abgelaufen",
+        "description": "Coop akzeptiert das gespeicherte Refresh-Token nicht mehr. Melde dich einmal im Browser an und füge die URL erneut ein:\n\n{authorize_url}",
+        "data": {
+          "method": "Was fügst du ein?",
+          "value": "Redirect-URL oder Refresh-Token",
+          "language": "Sprache"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Coop hat den Login abgelehnt. Code oder Refresh-Token ist ungültig, bereits benutzt oder abgelaufen.",
+      "invalid_url": "Darin fehlt der Parameter `code`. Kopiere die vollständige URL aus der Adresszeile.",
+      "cannot_connect": "Coop ist nicht erreichbar. Netzwerk prüfen und erneut versuchen."
+    },
+    "abort": {
+      "already_configured": "Diese Supercard ist bereits eingerichtet.",
+      "reauth_successful": "Neu angemeldet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Coop Supercard Optionen",
+        "data": {
+          "scan_interval": "Abfrageintervall (Minuten)"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft Punkte, Bons und Sammelpässe gelesen werden. Minimum 5 Minuten."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "points": {"name": "Superpunkte"},
+      "card_number": {"name": "Kartennummer"},
+      "active_coupons": {"name": "Aktive Bons"},
+      "open_coupons": {"name": "Verfügbare Bons"},
+      "coupon_expiry": {"name": "Nächster Bon-Ablauf"},
+      "passes": {"name": "Sammelpässe"},
+      "nearest_reward": {"name": "Nächster Sammelpass"}
+    },
+    "binary_sensor": {
+      "coupon_expiring": {"name": "Bon läuft bald ab"},
+      "coupon_slots_free": {"name": "Freie Bon-Plätze"},
+      "pass_reward_ready": {"name": "Sammelpass voll"},
+      "session_valid": {"name": "Sitzung gültig"}
+    },
+    "button": {
+      "activate_coupons": {"name": "Verfügbare Bons aktivieren"},
+      "refresh": {"name": "Jetzt aktualisieren"}
+    }
+  }
+}

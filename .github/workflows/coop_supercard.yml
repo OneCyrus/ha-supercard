@@ -1,0 +1,121 @@
+name: coop_supercard integration
+
+on:
+  push:
+    paths:
+      - "custom_components/coop_supercard/**"
+      - "tests/**"
+      - "scripts/**"
+      - "hacs.json"
+      - ".github/workflows/coop_supercard.yml"
+  pull_request:
+    paths:
+      - "custom_components/coop_supercard/**"
+      - "tests/**"
+      - "scripts/**"
+      - "hacs.json"
+      - ".github/workflows/coop_supercard.yml"
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Ruff
+        run: ruff check custom_components/coop_supercard tests scripts
+
+      - name: Validate JSON
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          bad = []
+          files = list(pathlib.Path("custom_components/coop_supercard").rglob("*.json"))
+          files.append(pathlib.Path("hacs.json"))
+          files.append(pathlib.Path("custom_components/coop_supercard/manifest.json"))
+          for f in files:
+              try:
+                  json.loads(f.read_text())
+              except Exception as exc:
+                  bad.append(f"{f}: {exc}")
+          if bad:
+              print("\n".join(bad)); sys.exit(1)
+          print(f"{len(files)} JSON files valid")
+          PY
+
+      - name: strings.json matches translations/en.json
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          base = pathlib.Path("custom_components/coop_supercard")
+          a = json.loads((base / "strings.json").read_text())
+          b = json.loads((base / "translations" / "en.json").read_text())
+          if a != b:
+              print("strings.json and translations/en.json differ"); sys.exit(1)
+          print("translation sources in sync")
+          PY
+
+      - name: Brand assets present and correctly sized
+        run: |
+          python - <<'PY'
+          import struct, pathlib, sys
+          base = pathlib.Path("custom_components/coop_supercard/brand")
+          missing = []
+          # icon must be square; logos are wider-than-tall lockups
+          expectations = {
+              "icon.png": (256, 256),
+              "icon@2x.png": (512, 512),
+              "logo.png": (256, None),
+              "logo@2x.png": (512, None),
+              "dark_logo.png": (256, None),
+              "dark_logo@2x.png": (512, None),
+          }
+          for name, (want_w, want_h) in expectations.items():
+              f = base / name
+              if not f.exists():
+                  missing.append(f"{f}: missing"); continue
+              d = f.read_bytes()
+              if d[:8] != b"\x89PNG\r\n\x1a\n":
+                  missing.append(f"{f}: not a PNG"); continue
+              w, h = struct.unpack(">II", d[16:24])
+              if w != want_w:
+                  missing.append(f"{f}: width {w}, expected {want_w}")
+              if want_h is not None and h != want_h:
+                  missing.append(f"{f}: height {h}, expected {want_h}")
+              if d[25] != 6:
+                  missing.append(f"{f}: not RGBA (transparency expected)")
+          if missing:
+              print("\n".join(missing)); sys.exit(1)
+          print("brand assets OK")
+          PY
+
+      - name: Compile every module
+        run: python -m py_compile custom_components/coop_supercard/*.py scripts/*.py
+
+      - name: API parser tests
+        run: python tests/test_api_parsing.py
+
+      - name: Entity tests
+        run: python tests/test_entities.py
+
+      - name: Config flow tests
+        run: python tests/test_config_flow.py
+
+  hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # Brand assets ship in the repo; HACS keeps its own brand index.
+          ignore: brands
