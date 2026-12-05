@@ -109,9 +109,6 @@ jobs:
       - name: Config flow tests
         run: python tests/test_config_flow.py
 
-      - name: OAuth implementation tests
-        run: python tests/test_oauth.py
-
   hacs:
     name: HACS validation
     runs-on: ubuntu-latest

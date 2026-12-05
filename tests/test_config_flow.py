@@ -175,15 +175,6 @@ class _FakeOAuth2FlowHandler:
 
 
 _stub("homeassistant.helpers")
-REGISTERED: list[tuple] = []
-
-
-def _record_register(cls, hass, impl):
-    REGISTERED.append((cls, hass, impl))
-
-
-_FakeOAuth2FlowHandler.async_register_implementation = classmethod(_record_register)
-
 _stub(
     "homeassistant.helpers.config_entry_oauth2_flow",
     AbstractOAuth2FlowHandler=_FakeOAuth2FlowHandler,
@@ -324,16 +315,9 @@ def fresh_flow():
     return flow
 
 
-def test_menu_offers_browser_and_manual():
+def test_user_step_shows_authorize_link():
     flow = fresh_flow()
     result = run(flow.async_step_user(None))
-    assert result["type"] == "menu", result
-    assert result["options"] == ["browser", "manual"]
-
-
-def test_manual_step_shows_authorize_link():
-    flow = fresh_flow()
-    result = run(flow.async_step_manual(None))
     assert result["type"] == "form"
     url = result["placeholders"]["authorize_url"]
     assert url.startswith("https://login.supercard.ch/cas/oidc/authorize")
@@ -347,7 +331,7 @@ def test_redirect_url_creates_entry():
     Scripted.calls = []
     flow = fresh_flow()
     result = run(
-        flow.async_step_manual(
+        flow.async_step_user(
             {"method": "redirect_url", "value": "https://api.supercard.ch/auth-redirects/x?language=de&code=ST-123-abc", "language": "de"}
         )
     )
@@ -364,7 +348,7 @@ def test_bare_code_accepted():
     Scripted.outcome = "ok"
     Scripted.calls = []
     flow = fresh_flow()
-    result = run(flow.async_step_manual({"method": "redirect_url", "value": "ST-999", "language": "de"}))
+    result = run(flow.async_step_user({"method": "redirect_url", "value": "ST-999", "language": "de"}))
     assert result["type"] == "create_entry"
     assert "exchange:ST-999" in Scripted.calls
 
@@ -375,7 +359,7 @@ def test_url_without_code_rejected_without_network():
     Scripted.calls = []
     flow = fresh_flow()
     result = run(
-        flow.async_step_manual({"method": "redirect_url", "value": "https://api.supercard.ch/nothing", "language": "de"})
+        flow.async_step_user({"method": "redirect_url", "value": "https://api.supercard.ch/nothing", "language": "de"})
     )
     assert result["type"] == "form"
     assert result["errors"]["base"] == "invalid_url"
@@ -387,7 +371,7 @@ def test_rejected_code_shows_invalid_auth():
     Scripted.outcome = "bad_code"
     flow = fresh_flow()
     result = run(
-        flow.async_step_manual({"method": "redirect_url", "value": "https://x/y?code=dead", "language": "de"})
+        flow.async_step_user({"method": "redirect_url", "value": "https://x/y?code=dead", "language": "de"})
     )
     assert result["type"] == "form"
     assert result["errors"]["base"] == "invalid_auth"
@@ -398,7 +382,7 @@ def test_token_that_cannot_read_data_is_rejected():
     cfg.SupercardClient = Scripted
     Scripted.outcome = "no_access"
     flow = fresh_flow()
-    result = run(flow.async_step_manual({"method": "refresh_token", "value": "rt-x", "language": "de"}))
+    result = run(flow.async_step_user({"method": "refresh_token", "value": "rt-x", "language": "de"}))
     # Entry creation is the only place the session is proven; a token that
     # exchanges but cannot read data must abort, never create an entry.
     assert result["type"] == "abort", result
@@ -410,7 +394,7 @@ def test_refresh_token_method():
     Scripted.outcome = "ok"
     Scripted.calls = []
     flow = fresh_flow()
-    result = run(flow.async_step_manual({"method": "refresh_token", "value": "rt-pasted", "language": "fr"}))
+    result = run(flow.async_step_user({"method": "refresh_token", "value": "rt-pasted", "language": "fr"}))
     assert result["type"] == "create_entry"
     assert result["data"][const.CONF_LANGUAGE] == "fr"
     assert Scripted.calls == ["init", "refresh", "init", "account"]
@@ -418,7 +402,7 @@ def test_refresh_token_method():
 
 def test_language_changes_authorize_link():
     flow = fresh_flow()
-    result = run(flow.async_step_manual({"method": "redirect_url", "value": "", "language": "it"}))
+    result = run(flow.async_step_user({"method": "redirect_url", "value": "", "language": "it"}))
     assert result["type"] == "form"
     assert "locale=it" in result["placeholders"]["authorize_url"]
 
@@ -429,34 +413,6 @@ def test_options_flow_has_minimum():
     result = run(flow.async_step_init(None))
     assert result["type"] == "form"
     assert result["step_id"] == "init"
-
-
-def test_browser_step_registers_implementation_before_asking_ha():
-    """Guards the missing_configuration bug.
-
-    ``async_setup`` only runs when a config entry is set up, so on a first UI
-    setup it has not run yet. If the flow does not register the implementation
-    itself, HA's base handler finds none and aborts with missing_configuration.
-    """
-    REGISTERED.clear()
-    flow = fresh_flow()
-    result = run(flow.async_step_browser(None))
-    assert REGISTERED, "flow must register the OAuth2 implementation on entry"
-    cls, hass, impl = REGISTERED[-1]
-    assert cls is cfg.SupercardConfigFlow
-    assert hass is flow.hass
-    # The registered object must be our real implementation, not a stub.
-    assert type(impl).__name__ == "SupercardOAuth2Implementation"
-    assert impl.token_auth_method == "client_secret_basic"
-    # After registering, the stub base handler is reached (it returns its own form).
-    assert result["type"] == "form"
-
-
-def test_async_setup_does_not_import_config_flow_at_module_scope():
-    """A module-level import of config_flow from __init__ would be circular."""
-    source = (ROOT / "custom_components" / "coop_supercard" / "__init__.py").read_text()
-    lines = [ln for ln in source.splitlines() if ln.startswith("from .config_flow")]
-    assert not lines, "config_flow must be imported lazily inside async_setup"
 
 
 def main() -> int:

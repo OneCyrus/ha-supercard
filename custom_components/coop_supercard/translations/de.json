@@ -3,26 +3,7 @@
     "step": {
       "user": {
         "title": "Coop Supercard",
-        "description": "Wähle, wie du dich anmeldest. Der Browser-Login ist der normale Weg.",
-        "menu_options": {
-          "browser": "Im Browser anmelden (empfohlen)",
-          "manual": "URL manuell einfügen"
-        },
-        "data": {}
-      },
-      "reauth_confirm": {
-        "title": "Coop Supercard Login abgelaufen",
-        "description": "Coop akzeptiert das gespeicherte Refresh-Token nicht mehr. Melde dich einmal im Browser an und füge die URL erneut ein:\n\n{authorize_url}",
-        "data": {
-          "method": "Was fügst du ein?",
-          "value": "Redirect-URL oder Refresh-Token",
-          "language": "Sprache"
-        },
-        "step_id": "reauth_confirm"
-      },
-      "manual": {
-        "title": "Manuell anmelden",
-        "description": "Falls Coop die Weiterleitung an Home Assistant ablehnt: melde dich über diesen Link an und füge die URL ein, auf der du landest.\n\n{authorize_url}",
+        "description": "Der Login-Server von Coop lässt sich von Home Assistant aus nicht ansteuern (DataDome blockt Nicht-Browser, und Coops App leitet über eine eigene Domain in ihr eigenes URL-Schema). Deshalb meldest du dich einmal im Browser an.\n\n1. Öffne diesen Link und schließe den Login ab (inkl. 2FA):\n{authorize_url}\n2. Wenn du auf einer Seite mit `code=` in der Adresszeile landest, kopiere die ganze URL.\n3. Füge sie unten ein.",
         "data": {
           "method": "Was fügst du ein?",
           "value": "Redirect-URL oder Refresh-Token",
@@ -33,6 +14,16 @@
           "value": "Die komplette URL aus der Adresszeile nach dem Login.",
           "language": "Sprache der API-Antworten (de, fr, it)."
         }
+      },
+      "reauth_confirm": {
+        "title": "Coop Supercard Login abgelaufen",
+        "description": "Coop akzeptiert das gespeicherte Refresh-Token nicht mehr. Melde dich einmal im Browser an und füge die URL erneut ein:\n\n{authorize_url}",
+        "data": {
+          "method": "Was fügst du ein?",
+          "value": "Redirect-URL oder Refresh-Token",
+          "language": "Sprache"
+        },
+        "step_id": "reauth_confirm"
       }
     },
     "error": {

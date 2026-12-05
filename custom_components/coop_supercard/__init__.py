@@ -15,28 +15,12 @@ from .const import (
     DEFAULT_LANGUAGE,
 )
 from .coordinator import SupercardConfigEntry, SupercardCoordinator
-from .oauth import SupercardOAuth2Implementation
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.SENSOR,
 ]
-
-
-async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Register the OAuth2 implementation once, before any config flow runs.
-
-    The config flow's browser path asks HA for a registered implementation for
-    this domain; without this it aborts with ``missing_configuration``. Package
-    setup runs before config flows, so this is the right place.
-    """
-    from .config_flow import SupercardConfigFlow
-
-    SupercardConfigFlow.async_register_implementation(
-        hass, SupercardOAuth2Implementation(hass)
-    )
-    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SupercardConfigEntry) -> bool:

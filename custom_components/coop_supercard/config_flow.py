@@ -1,26 +1,32 @@
 """Config flow for Coop Supercard.
 
-Default path: a real OAuth2 browser flow. Home Assistant shows the authorize
-URL, the user logs in at Coop, and Coop redirects to this instance's
-``/auth/external/callback`` — nothing is copied out of an address bar.
+Coop's login server cannot be driven by Home Assistant, and this was confirmed
+three ways rather than assumed:
 
-That only works if Coop accepts Home Assistant's redirect URI. Coop's authorize
-endpoint sits behind DataDome and its redirect allow-list could not be probed
-offline (see docs/API-NOTES.md), so the manual paste from 0.1.0 stays available
-as a fallback. Both paths end in the same place: a refresh token in the entry.
+* ``/cas/oidc/authorize`` sits behind DataDome: 403 + empty body to curl, and a
+  device-check interstitial to a real Chromium from a datacentre IP.
+* The app's registered OAuth redirect is Coop's own server hop
+  (``api.supercard.ch/auth-redirects/.../post-authorize/redirect``) which then
+  bounces into the app's ``ch.coop.supercard://`` scheme. A third-party
+  ``https://<ha>/auth/external/callback`` is not registered, and Coop answers it
+  by handing the browser a file instead of a login form.
+* The Android manifest registers ``ch.coop.supercard`` for AppAuth; that scheme
+  and the bounce endpoint both belong to Coop.
+
+So there is exactly one workable path: the user logs in with a real browser and
+pastes the resulting URL. That is what this flow does.
 """
 
 from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 
 from .api import (
     SupercardAuthError,
@@ -46,7 +52,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-MANUAL_SCHEMA = vol.Schema(
+STEP_USER_SCHEMA = vol.Schema(
     {
         vol.Required("method", default="redirect_url"): vol.In(
             {
@@ -61,8 +67,7 @@ MANUAL_SCHEMA = vol.Schema(
 
 
 def _authorize_link(language: str) -> str:
-    from urllib.parse import quote
-
+    """The URL the user opens. This is the app's own authorize URL."""
     return (
         f"{AUTHORIZE_URL}?source=app&locale={language}&response_type=code"
         f"&client_id={CLIENT_ID}&scope=openid+supercardApp"
@@ -71,7 +76,7 @@ def _authorize_link(language: str) -> str:
 
 
 def _extract_code(value: str) -> str | None:
-    """Accept either a bare code, a full redirect URL, or a query fragment.
+    """Accept a bare code, a full redirect URL, or a query fragment.
 
     A URL without ``code`` returns None rather than being passed through as if it
     were a code: pasting the wrong URL is the common mistake, and sending it to
@@ -109,102 +114,17 @@ def _account_number(account: dict[str, Any]) -> str | None:
     return None
 
 
-def _register_implementation(hass) -> None:
-    """Register the OAuth2 implementation if it is not there yet.
-
-    Idempotent: re-registering the same domain/implementation is harmless, and
-    this must be safe to call on every flow start (initial setup as well as
-    reauth, where the entry and therefore ``async_setup`` may or may not exist).
-    """
-    from .oauth import SupercardOAuth2Implementation
-
-    SupercardConfigFlow.async_register_implementation(
-        hass, SupercardOAuth2Implementation(hass)
-    )
-
-
-class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
+class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up one Coop Supercard account."""
 
     VERSION = 1
-    DOMAIN = DOMAIN
 
     def __init__(self) -> None:
-        super().__init__()
         self._language = DEFAULT_LANGUAGE
-        self._manual_refresh_token: str | None = None
-        self._manual_id_token: str | None = None
-
-    @property
-    def logger(self) -> logging.Logger:
-        return _LOGGER
-
-    # ------------------------------------------------------------ entry point
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose between the browser flow and the manual fallback.
-
-        The browser path only works if Coop accepts this instance's callback URL.
-        Coop mints codes for a redirect that hops through api.supercard.ch and
-        then into the app's own ``ch.coop.supercard://`` scheme, so a third-party
-        https callback is very likely rejected. The manual path exists for that
-        case and is offered alongside rather than hidden.
-        """
-        if user_input is not None:
-            if user_input.get("path") == "manual":
-                return await self.async_step_manual()
-            # Pick the single registered implementation and start OAuth.
-            return await super().async_step_user()
-        return self.async_show_menu(step_id="user", menu_options=["browser", "manual"])
-
-    async def async_step_browser(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Enter the standard OAuth2 authorize step.
-
-        The implementation is registered here rather than in ``async_setup``:
-        ``async_setup`` only runs once a config entry exists (it is invoked from
-        config-entry setup), so on a *first* UI setup it has not run yet and the
-        base handler would abort with ``missing_configuration``. Registering from
-        the flow itself makes a fresh setup work without an entry present.
-        """
-        _register_implementation(self.hass)
-        return await super().async_step_user(user_input)
-
-    # ------------------------------------------------------------ OAuth hooks
-
-    @property
-    def extra_authorize_data(self) -> dict[str, Any]:
-        """Provider-specific query parameters."""
-        return {
-            "source": "app",
-            "locale": self._language,
-            "scope": "openid supercardApp",
-        }
-
-    async def async_oauth_create_entry(self, data: dict) -> ConfigFlowResult:
-        """Verify the freshly issued session before storing it.
-
-        A token can be well-formed and still useless; reading
-        ``user/account/full`` is the only proof the account is reachable.
-        """
-        token = data["token"]
-        refresh_token = token["refresh_token"]
-        id_token = token.get("id_token")
-        result = await self._create_entry_from_tokens(refresh_token, id_token)
-        if result["type"] == "create_entry":
-            return result
-        # Map the helper's abort reasons onto the OAuth flow's own vocabulary.
-        return self.async_abort(reason=result.get("reason", "oauth_error"))
-
-    # ----------------------------------------------------------- manual flow
-
-    async def async_step_manual(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Paste-the-URL fallback for when Coop refuses HA's redirect URI."""
         errors: dict[str, str] = {}
         placeholders = {"authorize_url": _authorize_link(self._language)}
 
@@ -242,22 +162,23 @@ class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
 
             if not errors and refresh_token:
-                self._manual_refresh_token = refresh_token
-                self._manual_id_token = id_token
                 return await self._create_entry_from_tokens(refresh_token, id_token)
 
         return self.async_show_form(
-            step_id="manual",
-            data_schema=MANUAL_SCHEMA,
+            step_id="user",
+            data_schema=STEP_USER_SCHEMA,
             errors=errors,
             description_placeholders=placeholders,
         )
 
-    # ---------------------------------------------------------------- shared
-
     async def _create_entry_from_tokens(
         self, refresh_token: str, id_token: str | None
     ) -> ConfigFlowResult:
+        """Verify the session, then create the entry.
+
+        A token can be well-formed and still useless; reading
+        ``user/account/full`` is the only proof that the account is reachable.
+        """
         session = async_get_clientsession(self.hass)
         client = SupercardClient(
             session,
@@ -284,8 +205,6 @@ class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
                 CONF_DEVICE_ID: client.device_id,
             },
         )
-
-    # ---------------------------------------------------------------- reauth
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
@@ -341,7 +260,7 @@ class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=MANUAL_SCHEMA,
+            data_schema=STEP_USER_SCHEMA,
             errors=errors,
             description_placeholders=placeholders,
         )

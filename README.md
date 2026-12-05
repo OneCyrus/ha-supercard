@@ -44,31 +44,34 @@ so the activate button fills free slots and stops.
 Copy `custom_components/coop_supercard` into your `config/custom_components/`
 directory and restart.
 
-## Setup: sign in through the browser
+## Setup: one browser login, then paste the URL
 
-Home Assistant asks Coop for authorization and Coop redirects straight back to
-your instance's `/auth/external/callback` — the normal OAuth flow, no copying
-anything out of an address bar.
+Home Assistant cannot drive Coop's login. This was verified three ways, not assumed:
 
-The one catch is Coop's login server. It sits behind DataDome and answers **403
-with an empty page** to any non-browser client, which is why this integration
-cannot simply ask for your password and post it. The browser login sidesteps that
-entirely: your own browser is the client.
+- `/cas/oidc/authorize` is behind DataDome: HTTP 403 with an empty body to curl, and a device-check interstitial to a real Chromium from a datacentre IP.
+- Coop's own app does **not** use a public redirect. Its OAuth `redirect_uri` is Coop's server endpoint `api.supercard.ch/auth-redirects/.../post-authorize/redirect`, which then bounces into the app's private `ch.coop.supercard://` scheme (AppAuth's `RedirectUriReceiverActivity` in the manifest).
+- A third-party `https://<your-ha>/auth/external/callback` is not registered, so Coop does not show a login form for it — the browser gets served a file instead.
 
-**If Coop refuses the redirect back to Home Assistant** (its redirect allow-list
-could not be verified offline), the dialog offers *"Paste a URL manually"* as a
-fallback:
+That is why there is no "Log in with Coop" button. There is one working path:
 
-1. Run `scripts/get_refresh_token.py` on a machine with a browser, or open the
-   link the dialog shows.
-2. Log in. You land on `api.supercard.ch/auth-redirects/...?code=ST-…` — that page
-   may look broken or blank; **that is expected**, the app intercepts this
-   redirect before it renders.
-3. Copy the whole URL and paste it.
+### Step 1 — log in
 
-Both paths end identically: the session is verified against
-`user/account/full` before the entry is created, so a token that cannot read data
-never produces a broken integration.
+Open the link the integration shows you (or run `scripts/get_refresh_token.py` on a
+machine with a browser), and complete the login including 2FA.
+
+### Step 2 — grab the URL
+
+You land on `api.supercard.ch/auth-redirects/...?code=ST-…`. That page may look
+blank or broken — the app intercepts this redirect before it renders. Copy the
+**whole URL** from the address bar.
+
+### Step 3 — paste it
+
+Paste it into the dialog. The integration extracts `code`, exchanges it for
+tokens, verifies the session against `user/account/full`, and only then creates
+the entry. A token that cannot read data never produces a broken integration.
+
+A bare refresh token also works if you obtained one another way.
 
 **Treat the refresh token like a password** — it is a full account session.
 
@@ -101,8 +104,10 @@ prompt instead of silently stale points.
 
 ## Troubleshooting
 
-**`missing_configuration` in the dialog.** Fixed in 0.2.1. Update via HACS and
-start the flow again — nothing is left in a broken state.
+**The browser offers to download a file instead of showing a login form.** That
+was the 0.2.x browser path and it cannot work: Coop does not accept Home
+Assistant's callback URL. 0.2.3 removes it; use the paste-the-URL flow described
+above.
 
 **`invalid_auth` after pasting a URL.** The code is single-use and short-lived.
 Start the login again and paste the URL from the *new* attempt; a code from an
@@ -116,9 +121,9 @@ stored one is dead and the integration asks you to re-authenticate.
 integration kept the last known values instead of inventing new ones. One warning
 is logged per outage, and an info line when it recovers. Nothing to do.
 
-**The browser login lands on a blank or broken page.** Expected — Coop's app
-intercepts that redirect before it renders. If Coop refuses to redirect back to
-Home Assistant at all, use *"Paste a URL manually"* in the same dialog.
+**The URL you paste shows a blank or broken page.** Expected — Coop's app
+intercepts that redirect before it renders. What matters is the `?code=` in the
+address bar.
 
 ## Removing the integration
 
@@ -154,7 +159,6 @@ the interval reloads the entry; no restart needed.
 python3 tests/test_api_parsing.py   # parsers against captured live payloads
 python3 tests/test_entities.py      # entity values, polarity, attributes
 python3 tests/test_config_flow.py   # menu, manual path, failure paths
-python3 tests/test_oauth.py         # token normalisation + rotation
 ```
 
 The fixtures in `fixtures/` are real captured API responses, so

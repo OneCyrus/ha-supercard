@@ -300,3 +300,26 @@ The integration therefore keeps both paths:
 
 `net.openid.appauth` in the DEX also explains the Basic client auth: AppAuth's
 `ClientSecretBasic` is the default for a confidential client.
+
+### Correction: the browser path is dead, not merely unverified
+
+User-reported symptom: picking the browser option made the browser **download a
+file** before any login form appeared. That is Coop rejecting an unregistered
+`redirect_uri` — the authorize response is not a login page, so the browser
+treats it as a download. It confirms the conclusion above with the opposite
+sign from what a 403 would have suggested.
+
+Records corrected for future readers:
+
+* `/authorize` answering `403` with a DataDome body to every client is the
+  datacentre-IP case. From a residential connection the same URL returns the
+  download instead, which is the unregistered-redirect case. Both mean "no login
+  form", for two different reasons.
+* The app's OAuth `redirect_uri` is Coop's server hop
+  (`api.supercard.ch/auth-redirects/...`), which 302s into
+  `ch.coop.supercard://`. The `ch.coop.supercard` scheme in the manifest is that
+  second hop, not the registered redirect.
+* Therefore no third party can complete Coop's authorize step. The paste-the-URL
+  flow is not a convenience fallback — it is the only path.
+
+0.2.3 removes the browser option so no user hits the download again.

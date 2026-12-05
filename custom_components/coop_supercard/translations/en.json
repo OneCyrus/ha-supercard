@@ -3,26 +3,7 @@
     "step": {
       "user": {
         "title": "Coop Supercard",
-        "description": "Choose how to sign in. The browser login is the normal path.",
-        "menu_options": {
-          "browser": "Log in via browser (recommended)",
-          "manual": "Paste a URL manually"
-        },
-        "data": {}
-      },
-      "reauth_confirm": {
-        "title": "Coop Supercard login expired",
-        "description": "Coop no longer accepts the stored refresh token. Log in once in a browser and paste the URL again:\n\n{authorize_url}",
-        "data": {
-          "method": "What are you pasting?",
-          "value": "Redirect URL or refresh token",
-          "language": "Language"
-        },
-        "step_id": "reauth_confirm"
-      },
-      "manual": {
-        "title": "Manual sign-in",
-        "description": "If Coop refuses to redirect back to Home Assistant, log in via this link and paste the URL you land on.\n\n{authorize_url}",
+        "description": "Coop's login server cannot be driven by Home Assistant: DataDome blocks non-browser clients, and Coop's own app redirects through a Coop domain into its own URL scheme. So you log in once in a browser.\n\n1. Open this link and complete the login (including 2FA):\n{authorize_url}\n2. When you land on a page with `code=` in the address bar, copy the whole URL.\n3. Paste it below.",
         "data": {
           "method": "What are you pasting?",
           "value": "Redirect URL or refresh token",
@@ -33,6 +14,16 @@
           "value": "The complete URL from the address bar after login.",
           "language": "Language used for the API responses (de, fr, it)."
         }
+      },
+      "reauth_confirm": {
+        "title": "Coop Supercard login expired",
+        "description": "Coop no longer accepts the stored refresh token. Log in once in a browser and paste the URL again:\n\n{authorize_url}",
+        "data": {
+          "method": "What are you pasting?",
+          "value": "Redirect URL or refresh token",
+          "language": "Language"
+        },
+        "step_id": "reauth_confirm"
       }
     },
     "error": {
