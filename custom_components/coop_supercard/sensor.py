@@ -161,6 +161,11 @@ SENSORS: tuple[SupercardSensorDescription, ...] = (
 )
 
 
+# One coordinator feeds every platform, and nothing here writes to the API,
+# so there is no shared connection to serialise.
+PARALLEL_UPDATES = 0
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SupercardConfigEntry,

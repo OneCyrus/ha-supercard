@@ -262,3 +262,41 @@ Coop's token response omits `access_token` and `expires_in`. Home Assistant
 aborts the flow with `oauth_error` when `expires_in` is missing, so both are
 synthesised — `access_token` from `id_token` (which is exactly the bearer
 `api.supercard.ch` accepts, per the app), and a 1 h lifetime.
+
+## How the app itself does the login redirect (2026-12-05)
+
+Answered by decoding `AndroidManifest.xml` (AXML) instead of guessing.
+
+The app registers **two** relevant intent filters:
+
+| Activity | Scheme | Purpose |
+| --- | --- | --- |
+| `net.openid.appauth.RedirectUriReceiverActivity` | `ch.coop.supercard` | AppAuth's OIDC callback handler |
+| `ch.coop.supercardapp.MainActivity` | `https` + `@string/deeplink_host`, ~300 path prefixes | Web deeplinks (`.html` pages) |
+
+So the OAuth chain is:
+
+```
+browser → login.supercard.ch/cas/oidc/authorize
+        → redirect_uri = https://api.supercard.ch/auth-redirects/.../post-authorize/redirect
+        → that endpoint 302s into ch.coop.supercard://...
+        → AppAuth (RedirectUriReceiverActivity) receives it
+```
+
+The app's `redirectUri` in its own config is the **server hop**, not a custom
+scheme. The custom scheme is the app's second hop after Coop's own bounce
+endpoint. This is why the app never needs a browser-facing callback at all: it
+controls the bounce page.
+
+That has a direct consequence for Home Assistant, and it is what the user saw in
+Safari as *"Seite nicht verfügbar"*: Coop rejects an unregistered https callback,
+so the authorize request dies before any login form is shown. The app's path is
+not reproducible for a third party, because `post-authorize/redirect` is Coop's
+own endpoint and the `ch.coop.supercard` scheme is the app's.
+
+The integration therefore keeps both paths:
+- **browser** — works if Coop's allow-list happens to include the HA callback;
+- **manual** — the supported path, and the only one that can work if it does not.
+
+`net.openid.appauth` in the DEX also explains the Basic client auth: AppAuth's
+`ClientSecretBasic` is the default for a confidential client.

@@ -99,6 +99,55 @@ prompt instead of silently stale points.
   It can break without notice and its use is not sanctioned by Coop. Check the
   terms you agreed to before running it against your account.
 
+## Troubleshooting
+
+**`missing_configuration` in the dialog.** Fixed in 0.2.1. Update via HACS and
+start the flow again — nothing is left in a broken state.
+
+**`invalid_auth` after pasting a URL.** The code is single-use and short-lived.
+Start the login again and paste the URL from the *new* attempt; a code from an
+earlier attempt is already spent.
+
+**`invalid_grant` on a working setup.** Coop rotates the refresh token on every
+use. If a backup was restored, or the token was also used somewhere else, the
+stored one is dead and the integration asks you to re-authenticate.
+
+**Entities show "unavailable" for a while.** Coop was unreachable and the
+integration kept the last known values instead of inventing new ones. One warning
+is logged per outage, and an info line when it recovers. Nothing to do.
+
+**The browser login lands on a blank or broken page.** Expected — Coop's app
+intercepts that redirect before it renders. If Coop refuses to redirect back to
+Home Assistant at all, use *"Paste a URL manually"* in the same dialog.
+
+## Removing the integration
+
+1. Settings → Devices & Services → **Coop Supercard** → ⋮ → **Delete**.
+2. If installed via HACS: HACS → Integrations → **Coop Supercard** → ⋮ →
+   **Remove**, then restart Home Assistant.
+
+Deleting the entry drops the stored tokens with it; nothing else is written
+outside Home Assistant's own storage.
+
+## Data updates
+
+Everything is read in one poll on a single coordinator:
+
+| Data | Cadence |
+| --- | --- |
+| Superpoints, coupons, collection passes | every poll (default 15 min, min 5) |
+
+The app itself does not poll in the background — it refreshes on screen focus — so
+15 minutes is already more traffic than the official client generates. Changing
+the interval reloads the entry; no restart needed.
+
+### Use cases
+
+- Get a notification before a coupon expires instead of losing it.
+- See at a glance whether the 20 coupon slots are full before shopping.
+- Track Superpoints over time with a `statistics` sensor.
+- Automate the monthly "activate coupons" chore with a button press at a set time.
+
 ## Development
 
 ```bash

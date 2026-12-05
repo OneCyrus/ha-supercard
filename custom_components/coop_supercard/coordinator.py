@@ -44,6 +44,7 @@ class SupercardCoordinator(DataUpdateCoordinator[SupercardData]):
         client: SupercardClient,
     ) -> None:
         self.client = client
+        self._unavailable_logged = False
         minutes = int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL.total_seconds() / 60))
         interval = max(timedelta(minutes=minutes), MIN_SCAN_INTERVAL)
         # Points and coupons share a cadence; there is no cheaper "unchanged"
@@ -58,14 +59,27 @@ class SupercardCoordinator(DataUpdateCoordinator[SupercardData]):
 
     async def _async_update_data(self) -> SupercardData:
         try:
-            return await self.client.async_fetch_all()
+            data = await self.client.async_fetch_all()
         except SupercardAuthError as err:
             # Refresh token is dead: only an interactive re-login fixes this.
             raise ConfigEntryAuthFailed(str(err)) from err
         except SupercardConnectionError as err:
+            # One warning per outage, not one per poll: the coordinator keeps the
+            # last good data and marks entities unavailable until this recovers.
+            if not self._unavailable_logged:
+                _LOGGER.warning("Coop Supercard is unreachable: %s", err)
+                self._unavailable_logged = True
             raise UpdateFailed(str(err)) from err
         except SupercardError as err:
+            if not self._unavailable_logged:
+                _LOGGER.warning("Coop Supercard returned an error: %s", err)
+                self._unavailable_logged = True
             raise UpdateFailed(str(err)) from err
+
+        if self._unavailable_logged:
+            _LOGGER.info("Coop Supercard is reachable again")
+            self._unavailable_logged = False
+        return data
 
     def persist_tokens(self, id_token: str, refresh_token: str) -> None:
         """Store a rotated token pair on the config entry.

@@ -24,3 +24,13 @@ class SupercardEntity(CoordinatorEntity[SupercardCoordinator]):
             model=MODEL,
             name="Coop Supercard",
         )
+
+    @property
+    def available(self) -> bool:
+        """Unavailable while the coordinator has no data.
+
+        CoordinatorEntity already gates on ``last_update_success``; this makes
+        the intent explicit and keeps a stale snapshot from being reported as
+        current after an outage.
+        """
+        return super().available and self.coordinator.data is not None

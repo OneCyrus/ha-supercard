@@ -16,6 +16,11 @@ CLIENT_ID = "api.supercard.ch"
 # the secret is not a secret, it is fixed protocol configuration.
 CLIENT_SECRET = "A3s3f45uopwe--33HuhaDDEd3aeefKkLl"
 
+# The app is an OAuth client whose redirect is a SERVER hop: CAS redirects to
+# api.supercard.ch/auth-redirects/..., which then bounces to the app's own
+# custom scheme (ch.coop.supercard://). That second hop is what Safari shows as
+# "Seite nicht verfügbar" when Home Assistant's callback is not on Coop's
+# allow-list -- see docs/API-NOTES.md.
 REDIRECT_URI = (
     "https://api.supercard.ch/auth-redirects/api/v1/public/auth-redirects"
     "/post-authorize/redirect?language=de"

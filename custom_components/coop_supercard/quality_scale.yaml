@@ -1,0 +1,105 @@
+# Quality scale self-assessment for coop_supercard.
+# Not required for a custom integration; kept so the gaps are visible instead of
+# implied. Rules the code does not satisfy are marked exempt/todo with a reason.
+rules:
+  # ---------------------------------------------------------------- Bronze
+  action-setup:
+    status: exempt
+    comment: The two buttons are entities, not actions; there is no service to register.
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: exempt
+    comment: No third-party requirements; aiohttp ships with Home Assistant.
+  docs-actions:
+    status: exempt
+    comment: No actions.
+  docs-conditions:
+    status: exempt
+    comment: No conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: No triggers.
+  entity-event-setup:
+    status: exempt
+    comment: No entity pushes events; everything is polled through one coordinator.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+
+  # ---------------------------------------------------------------- Silver
+  action-exceptions:
+    status: exempt
+    comment: No actions. Button failures raise HomeAssistantError.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: The only option is the poll interval, documented in the README.
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # ------------------------------------------------------------------ Gold
+  devices: done
+  diagnostics:
+    status: todo
+    comment: Not implemented; would need token redaction first.
+  discovery:
+    status: exempt
+    comment: Cloud service with no local discovery protocol.
+  discovery-update-info:
+    status: exempt
+    comment: No discovery.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: exempt
+    comment: A cloud account, not a device class.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: One account per entry; no devices appear or disappear.
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations:
+    status: todo
+    comment: Errors are plain strings, not translated.
+  icon-translations:
+    status: todo
+    comment: Icons are hardcoded in the entity descriptions; no icons.json yet.
+  reconfiguration-flow:
+    status: exempt
+    comment: Nothing to reconfigure; reauth handles the credential.
+  repair-issues:
+    status: todo
+    comment: Uses only the built-in reauth issue.
+  stale-devices:
+    status: exempt
+    comment: Single device per entry, removed with the entry.
+
+  # -------------------------------------------------------------- Platinum
+  async-dependency:
+    status: exempt
+    comment: No library dependency; the client is async aiohttp written here.
+  inject-websession: done
+  strict-typing:
+    status: todo
+    comment: Not fully annotated; no mypy gate in CI yet.

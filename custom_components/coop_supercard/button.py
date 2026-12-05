@@ -26,6 +26,11 @@ BUTTONS: tuple[ButtonEntityDescription, ...] = (
 )
 
 
+# Activating coupons is a mutating call and Coop caps how many may be
+# active; run these one at a time.
+PARALLEL_UPDATES = 1
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SupercardConfigEntry,

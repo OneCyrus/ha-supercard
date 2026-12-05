@@ -144,7 +144,14 @@ class SupercardConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose between the browser flow and the manual fallback."""
+        """Choose between the browser flow and the manual fallback.
+
+        The browser path only works if Coop accepts this instance's callback URL.
+        Coop mints codes for a redirect that hops through api.supercard.ch and
+        then into the app's own ``ch.coop.supercard://`` scheme, so a third-party
+        https callback is very likely rejected. The manual path exists for that
+        case and is offered alongside rather than hidden.
+        """
         if user_input is not None:
             if user_input.get("path") == "manual":
                 return await self.async_step_manual()
