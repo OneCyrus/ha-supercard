@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
@@ -35,8 +35,6 @@ from .api import (
     SupercardError,
 )
 from .const import (
-    AUTHORIZE_URL,
-    CLIENT_ID,
     CONF_DEVICE_ID,
     CONF_ID_TOKEN,
     CONF_LANGUAGE,
@@ -46,8 +44,8 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     LANGUAGES,
+    LOGIN_PAGE_URL,
     MIN_SCAN_INTERVAL,
-    REDIRECT_URI,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,13 +64,16 @@ STEP_USER_SCHEMA = vol.Schema(
 )
 
 
-def _authorize_link(language: str) -> str:
-    """The URL the user opens. This is the app's own authorize URL."""
-    return (
-        f"{AUTHORIZE_URL}?source=app&locale={language}&response_type=code"
-        f"&client_id={CLIENT_ID}&scope=openid+supercardApp"
-        f"&redirect_uri={quote(REDIRECT_URI, safe='')}"
-    )
+def _start_url() -> str:
+    """Where the user starts.
+
+    Not the OAuth authorize URL: that is the app's own client and DataDome blocks
+    it for a browser that has not already solved the challenge there -- the
+    browser then saves the 403 as a file instead of showing anything. Starting
+    from the normal site means DataDome has a session and a solved challenge,
+    and the login link on that page is the one that works.
+    """
+    return LOGIN_PAGE_URL
 
 
 def _extract_code(value: str) -> str | None:
@@ -126,11 +127,11 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        placeholders = {"authorize_url": _authorize_link(self._language)}
+        placeholders = {"start_url": _start_url()}
 
         if user_input is not None:
             self._language = user_input.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
-            placeholders = {"authorize_url": _authorize_link(self._language)}
+            placeholders = {"start_url": _start_url()}
             session = async_get_clientsession(self.hass)
             value = user_input["value"].strip()
 
@@ -223,7 +224,7 @@ class SupercardConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         assert entry is not None
         self._language = entry.data.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
-        placeholders = {"authorize_url": _authorize_link(self._language)}
+        placeholders = {"start_url": _start_url()}
         errors: dict[str, str] = {}
 
         if user_input is not None:

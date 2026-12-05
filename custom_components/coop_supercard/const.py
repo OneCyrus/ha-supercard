@@ -26,6 +26,9 @@ REDIRECT_URI = (
     "/post-authorize/redirect?language=de"
 )
 AUTHORIZE_URL = f"{TOKEN_HOST}/cas/oidc/authorize"
+# The page a human starts from. DataDome is a non-issue here because the browser
+# arrives normally and the site handles the challenge itself.
+LOGIN_PAGE_URL = "https://www.supercard.ch/de/profitieren/avantages/mes-achats.html"
 TOKEN_ENDPOINT = f"{TOKEN_HOST}/cas/oidc/token"
 
 X_CLIENT_ID = "APP_SUPERCARD"

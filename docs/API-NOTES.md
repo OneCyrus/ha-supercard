@@ -356,3 +356,29 @@ The practical path is therefore `scripts/get_refresh_token.py` driven by a brows
 that already passes the challenge (the one you use for supercard.ch), or any other
 route that yields a refresh token. Correcting 0.2.3's removal is a separate
 decision and is not silently reverted here.
+
+
+#### Final answer on the login (0.2.5)
+
+The bare host answers 403 to every client, including a real Chromium, not only
+the authorize path:
+
+```
+GET https://login.supercard.ch/         → 403, X-DataDome: protected
+GET https://login.supercard.ch/cas/oidc/authorize   → 403
+POST https://login.supercard.ch/cas/oidc/token      → 401 (gated, but reachable)
+```
+
+Adding the app's `X-Client-ID` header and its exact User-Agent changes nothing.
+DataDome therefore gates the *entire* host except the token endpoint, and the
+gate is not passable from a browser without a pre-existing session there.
+
+The browser receives that 403 and — depending on the client — renders it or saves
+it. "It downloads a file before login" is the saving variant. It is not a
+malformed URL and not a rejected redirect: the request never reaches CAS.
+
+Consequence for the integration: there is nothing to link the user to. The only
+honest setup is a refresh token obtained from a context that can pass DataDome —
+the Coop app, or a browser already signed in to supercard.ch. `get_refresh_token.py`
+does the latter. The config flow now says exactly that and no longer prints a URL
+that cannot work.

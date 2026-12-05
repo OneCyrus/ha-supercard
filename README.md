@@ -44,34 +44,41 @@ so the activate button fills free slots and stops.
 Copy `custom_components/coop_supercard` into your `config/custom_components/`
 directory and restart.
 
-## Setup: one browser login, then paste the URL
+## Setup: get a refresh token, then paste it
 
-Home Assistant cannot drive Coop's login. This was verified three ways, not assumed:
+Home Assistant cannot log in to Coop, and neither can your browser on its behalf.
+This was verified, not assumed:
 
-- `/cas/oidc/authorize` is behind DataDome: HTTP 403 with an empty body to curl, and a device-check interstitial to a real Chromium from a datacentre IP.
-- Coop's own app does **not** use a public redirect. Its OAuth `redirect_uri` is Coop's server endpoint `api.supercard.ch/auth-redirects/.../post-authorize/redirect`, which then bounces into the app's private `ch.coop.supercard://` scheme (AppAuth's `RedirectUriReceiverActivity` in the manifest).
-- A third-party `https://<your-ha>/auth/external/callback` is not registered, so Coop does not show a login form for it — the browser gets served a file instead.
+- **`login.supercard.ch` answers 403 to every client that is not already
+  authenticated there.** Not just curl: even the bare host, and a real Chromium.
+  DataDome gates the whole host except the token endpoint.
+- A 403 from that host is served in a way browsers treat as a **file download**,
+  which is why "open this link" produces a download instead of a login form.
+- Coop's own app is exempt because it is the app: native WebView, known client,
+  no ad blocker, on a device that already passed the challenge.
 
-That is why there is no "Log in with Coop" button. There is one working path:
+So there is no link to click. There is a token to obtain.
 
-### Step 1 — log in
+### Step 1 — obtain a refresh token
 
-Open the link the integration shows you (or run `scripts/get_refresh_token.py` on a
-machine with a browser), and complete the login including 2FA.
+Run the helper **in a browser where you are signed in to supercard.ch**:
 
-### Step 2 — grab the URL
+```bash
+python3 scripts/get_refresh_token.py
+```
 
-You land on `api.supercard.ch/auth-redirects/...?code=ST-…`. That page may look
-blank or broken — the app intercepts this redirect before it renders. Copy the
-**whole URL** from the address bar.
+It reuses that browser session, follows Coop's own login link, exchanges the code
+and prints a refresh token. If it cannot reuse the session, it says so instead of
+pretending.
 
-### Step 3 — paste it
+Any other way of getting a refresh token works too — this is only the shortest
+path that does not fight the bot protection.
 
-Paste it into the dialog. The integration extracts `code`, exchanges it for
-tokens, verifies the session against `user/account/full`, and only then creates
-the entry. A token that cannot read data never produces a broken integration.
+### Step 2 — paste it
 
-A bare refresh token also works if you obtained one another way.
+In the dialog choose *"Paste a refresh token"* and paste it. The integration
+verifies the session against `user/account/full` before creating the entry, so a
+token that cannot read data never produces a broken integration.
 
 **Treat the refresh token like a password** — it is a full account session.
 
@@ -79,8 +86,8 @@ A bare refresh token also works if you obtained one another way.
 
 Coop issues a **new** refresh token on every grant and invalidates the old one.
 The integration persists the rotated pair immediately; if Coop later rejects it
-(revoked, or an entry restored from an older backup), you get a proper reauth
-prompt instead of silently stale points.
+(revoked, or an entry restored from an older backup), you get a reauth prompt
+instead of silently stale points.
 
 ## Options
 
@@ -104,10 +111,10 @@ prompt instead of silently stale points.
 
 ## Troubleshooting
 
-**The browser offers to download a file instead of showing a login form.** That
-was the 0.2.x browser path and it cannot work: Coop does not accept Home
-Assistant's callback URL. 0.2.3 removes it; use the paste-the-URL flow described
-above.
+**Opening the link downloads a file instead of showing a login page.** Expected,
+and the reason the dialog no longer offers a link. DataDome blocks the host for
+any client without an existing session and the browser saves the 403. Use the
+token flow above.
 
 **`invalid_auth` after pasting a URL.** The code is single-use and short-lived.
 Start the login again and paste the URL from the *new* attempt; a code from an

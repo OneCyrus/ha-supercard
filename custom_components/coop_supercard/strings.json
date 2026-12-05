@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Coop Supercard",
-        "description": "Coop's login server cannot be driven by Home Assistant: DataDome blocks non-browser clients, and Coop's own app redirects through a Coop domain into its own URL scheme. So you log in once in a browser.\n\n1. Open this link and complete the login (including 2FA):\n{authorize_url}\n2. When you land on a page with `code=` in the address bar, copy the whole URL.\n3. Paste it below.",
+        "description": "Coop does not allow third-party login: its server blocks any browser without an existing supercard.ch session and answers with a file instead of a login page. The browser detour therefore cannot work.\n\nWhat does work:\n1. Sign in at {start_url} (or in the Coop Supercard app).\n2. Get a refresh token — easiest with `scripts/get_refresh_token.py` from this repository, run in the browser where you are signed in to supercard.ch.\n3. Paste it below.",
         "data": {
           "method": "What are you pasting?",
           "value": "Redirect URL or refresh token",

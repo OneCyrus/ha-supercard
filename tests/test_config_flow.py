@@ -316,14 +316,19 @@ def fresh_flow():
     return flow
 
 
-def test_user_step_shows_authorize_link():
+def test_user_step_points_at_the_normal_site():
+    """The dialog must NOT hand out the app's authorize URL.
+
+    That URL is blocked by DataDome for a browser without a prior session, and
+    the browser then saves the 403 as a file. Starting from the normal site means
+    the challenge is already solved when the login link is followed.
+    """
     flow = fresh_flow()
     result = run(flow.async_step_user(None))
     assert result["type"] == "form"
-    url = result["placeholders"]["authorize_url"]
-    assert url.startswith("https://login.supercard.ch/cas/oidc/authorize")
-    assert "client_id=api.supercard.ch" in url
-    assert "response_type=code" in url
+    url = result["placeholders"]["start_url"]
+    assert url.startswith("https://www.supercard.ch/"), url
+    assert "oidc" not in url, "must not send the user at the app's authorize endpoint"
 
 
 def test_redirect_url_creates_entry():
@@ -417,11 +422,11 @@ def test_refresh_token_method():
     assert Scripted.calls == ["init", "refresh", "init", "account"]
 
 
-def test_language_changes_authorize_link():
+def test_empty_value_rejected_without_network():
     flow = fresh_flow()
     result = run(flow.async_step_user({"method": "redirect_url", "value": "", "language": "it"}))
     assert result["type"] == "form"
-    assert "locale=it" in result["placeholders"]["authorize_url"]
+    assert result["errors"]["base"] == "invalid_url"
 
 
 def test_options_flow_has_minimum():
